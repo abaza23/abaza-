@@ -1947,7 +1947,7 @@ function renderStockMgr() {
   };
   const UNITS = ['متر', 'م³', 'قطعة', 'كرتونة', 'علبة', 'رول', 'كجم', 'كيس', 'شوال'];
   let tMoney = 0, tProfit = 0;
-  const body = rows.map(({ it, ix, st }, r) => {
+  const body = rows.slice(0, SM_LIM()).map(({ it, ix, st }, r) => {
     const c = smCalc(it);
     const hasCol = it.colors && Object.keys(it.colors).length > 0;
     tMoney += c.total; tProfit += (+it.qty || 0) * c.pBox;
@@ -8172,6 +8172,52 @@ applyHdrOrder()}catch(e){}}})();
 (function(){const rs=renderStockMgr;window.renderStockMgr=function(){rs.apply(this,arguments);try{const r=document.querySelector('#app .row.np');if(r&&!r.querySelector('[data-lb]'))r.insertAdjacentHTML('beforeend','<button class="gold micro" data-lb="1" onclick="openLabels()">🏷️ QR</button><button class="s micro" onclick="openDedupe()">🧹 أكواد</button>')}catch(e){}}})();
 (function(){const rb=renderBackup;window.renderBackup=function(){rb();const c=document.querySelector('#app .card');if(c)c.insertAdjacentHTML('beforeend','<div class="row" style="margin-top:6px"><button class="gold mini" onclick="openShrink()">🗜 تصغير حجم البرنامج</button><button class="s mini" onclick="openDedupe()">🧹 تنظيف الأكواد</button><button class="d mini" onclick="resetSettings()">↺ ضبط الإعدادات للافتراضي</button></div>')}})();
 if(curScreen==='inv'&&!DB.locked){try{renderInvoice()}catch(e){}}
+</script>
+<script>
+/* ===== حماية الدخول: رقم سري إجباري في كل فتح + إعداد أول تشغيل على كل جهاز ===== */
+function needSetup(){return !DB.setupDone&&DB.pin==='1234'&&(DB.adminPin||'9999')==='9999'}
+function wipeDemo(){DB.items=[];DB.cust={'عميل طياري':0};DB.custMeta={'عميل طياري':{code:'C000',phone:'',limit:0,lastDate:today(),walkIn:true}};DB.sup={};DB.mattressKits=[];DB.catalogLists=[];DB.reps=[];DB.staff=[];DB.savedTrucks=[];DB.masterData={};try{TR_ROWS=[]}catch(e){}TABS=[createTabState(1)];activeTabIdx=0;window.ensureMasterData()}
+function renderSetup(){const empty=!(DB.inv||[]).length&&!(DB.vo||[]).length;E('app').innerHTML='<div class="card" style="text-align:center;padding:16px 10px"><div style="font:bold 24px Georgia,serif;color:var(--p)" dir="ltr">abaza</div><b>إعداد أول تشغيل</b><div class="hint" style="margin:4px 0 8px">كل جهاز له بياناته وأرقامه السرية الخاصة. اختر أرقامك الآن.</div><input id="suPin" type="password" inputmode="numeric" class="w-num" style="width:210px;margin:3px" placeholder="رقم الدخول (4 أرقام فأكثر)"><br><input id="suPin2" type="password" inputmode="numeric" class="w-num" style="width:210px;margin:3px" placeholder="تأكيد رقم الدخول"><br><input id="suAdm" type="password" inputmode="numeric" class="w-num" style="width:210px;margin:3px" placeholder="رقم الإدارة (مختلف عن الدخول)"><br><input id="suCo" class="text-start" style="width:210px;margin:3px" placeholder="اسم الشركة (اختياري)"><br>'+(empty?'<label class="sm" style="display:block;margin:6px"><input type="checkbox" id="suEmpty" checked> ابدأ بقاعدة بيانات فارغة (حذف البيانات التجريبية)</label>':'')+'<button class="ok" onclick="finishSetup()">حفظ وبدء</button></div>'}
+function finishSetup(){const p=E('suPin').value.trim(),p2=E('suPin2').value.trim(),a=E('suAdm').value.trim();if(!/^\d{4,}$/.test(p)){toast('رقم الدخول 4 أرقام على الأقل','err');return}if(p!==p2){toast('تأكيد الرقم غير مطابق','err');return}if(!/^\d{4,}$/.test(a)||a===p||a==='9999'||p==='1234'){toast('اختر رقم إدارة مختلف (وليس 9999 أو 1234)','err');return}
+DB.pin=p;DB.adminPin=a;DB.setupDone=true;const co=(E('suCo').value||'').trim();if(co)DB.co.name=co;if(E('suEmpty')&&E('suEmpty').checked)wipeDemo();DB.locked=false;saveDb();syncBrand();go(DB.cash[today()]==null?'cash':'inv')}
+(function(){const rl=renderLogin;window.renderLogin=function(){if(needSetup())return renderSetup();return rl()};
+const g=go;window.go=function(s){if(s==='login')sessionStorage.removeItem('abz_ok');else if(!DB.locked)sessionStorage.setItem('abz_ok','1');return g.apply(this,arguments)};
+if(!sessionStorage.getItem('abz_ok')){DB.locked=true;saveDb();window.go('login')}})();
+
+/* ===== مشاركة رابط البرنامج ===== */
+function shareAppLink(){const u=/^https?:/.test(location.protocol)?location.href.split('#')[0]:'';if(!u){toast('البرنامج مفتوح كملف محلي — ارفعه على استضافة https أولًا','warn');return}const text=(DB.co.name||'abaza')+'\nرابط البرنامج:\n'+u;if(navigator.share){navigator.share({title:'ABAZA',text,url:u}).catch(()=>{})}else window.open('https://wa.me/?text='+encodeURIComponent(text),'_blank')}
+window.shareAppHtml=shareAppLink;
+
+/* ===== 1) سكانر باركود (بلوتوث / USB) في أي مكان بالفاتورة ===== */
+(function(){let buf='',last=0,sc=false;document.addEventListener('keydown',e=>{const p=DB.uiPrefs||{};if(p.scanner===false||typeof curScreen==='undefined'||curScreen!=='inv'||DB.locked||E('modalBg').classList.contains('open'))return;const now=Date.now();
+if(e.key==='Enter'){if(sc&&buf.length>=3){e.preventDefault();e.stopPropagation();const c=buf;buf='';sc=false;hideDd();scanFound(c);return}buf='';sc=false;return}
+if(e.key.length===1&&!e.ctrlKey&&!e.altKey&&!e.metaKey){if(now-last>35){buf=e.key;sc=false}else{if(!sc){sc=true;const t=e.target;if(t&&typeof t.value==='string'&&buf&&t.value.endsWith(buf)){t.value=t.value.slice(0,-buf.length);t.dispatchEvent(new Event('input',{bubbles:true}))}}buf+=e.key;e.preventDefault();e.stopPropagation()}last=now}},true)})();
+
+/* ===== 2) آخر سعر بعت به لهذا العميل ===== */
+function lastPriceFor(party,it){if(!party||!it)return null;for(let k=DB.inv.length-1;k>=0;k--){const i=DB.inv[k];if(i.party!==party||i.ty!=='مبيعات'||i.order)continue;const l=(i.lines||[]).find(x=>x.code===it.code);if(l&&+l.price>0)return {p:+l.price,d:i.d,disc:l.disc||''}}return null}
+function useLastPrice(silent){const lp=window.__lp;if(!lp)return;const l=curInv().lines[lp.r];if(!l)return;l.price=lp.p;if(lp.disc)l.disc=lp.disc;calcLine(l);if(!silent){renderInvoiceRows();updateInvoiceTotals()}}
+(function(){const o=applyItemToLine;window.applyItemToLine=function(r,ix,c){const ok=o.apply(this,arguments);try{if(ok){const inv=curInv();if(inv.ty==='مبيعات'&&inv.party){const lp=lastPriceFor(inv.party,DB.items[ix]),bar=E('itemHistoryBar');if(lp&&bar){window.__lp={r,p:lp.p,disc:lp.disc};if(DB.uiPrefs.autoLast)useLastPrice(true);bar.insertAdjacentHTML('beforeend',' <button class="gold micro" type="button" onclick="useLastPrice()">↺ آخر سعر لـ'+XE(inv.party)+': '+lp.p+' ('+lp.d+')</button>')}}}}catch(e){}return ok}})();
+
+/* ===== 3) تقرير اليوم على واتساب ===== */
+function dailyReportText(){const t=today(),I=DB.inv.filter(i=>i.d===t&&!i.order),V=DB.vo.filter(v=>v.d===t),sum=(a,f)=>num(a.reduce((s,x)=>s+f(x),0)),S=I.filter(i=>i.ty==='مبيعات'),R=I.filter(i=>i.ty==='مرتجع');const sales=sum(S,i=>+i.total||0),paid=sum(S,i=>+i.paid||0),exp=sum(V.filter(isExpVo),v=>+v.amt||0),prof=sum(S,i=>+i.profit||0)-sum(R,i=>+i.profit||0),f=finData();
+return ['📊 تقرير يوم '+t+' ('+dayNameOf(t)+') — '+DB.co.name,'المبيعات: '+sales+' ('+S.length+' فاتورة) • المقبوض: '+paid+' • سندات قبض: '+sum(V.filter(v=>v.ty==='سند قبض'),v=>+v.amt||0),'المرتجع: '+sum(R,i=>+i.total||0)+' • المشتريات: '+sum(I.filter(i=>i.ty==='مشتريات'),i=>+i.total||0),'المصروفات: '+exp,'صافي الربح التقديري: '+num(prof-exp),'الخزنة المتوقعة: '+hrExpectedCash(),'نواقص المخزون: '+ordShortList().length+' صنف','مديونيات العملاء: '+f.rec+' • مستحقات الموردين: '+f.pay].join('\n')}
+function openDailyReport(auto){const p=DB.uiPrefs=DB.uiPrefs||{};openModal('📊 تقرير اليوم'+(auto?' (تذكير)':''),'<textarea id="drTxt" rows="9" style="width:100%">'+XE(dailyReportText())+'</textarea><input id="drPh" type="tel" class="text-start" style="width:100%;margin-top:4px" placeholder="رقم واتساب المستلم" value="'+XE(p.reportPhone||'')+'"><label class="sm"><input type="checkbox" '+(p.autoReport?'checked':'')+' onchange="setPref(\'autoReport\',this.checked)"> تذكيري بإرسال التقرير بعد الساعة</label> <input type="number" class="w-num" style="width:50px" value="'+(p.reportHour||21)+'" onchange="setPref(\'reportHour\',+this.value||21)"><div class="hint">البرنامج لا يرسل وهو مغلق؛ يفتح لك نافذة التذكير عند فتحه بعد هذا الوقت.</div>','<button class="s mini" onclick="closeModal()">إغلاق</button><button class="wa mini" onclick="drSend()">📲 إرسال واتساب</button>')}
+function drSend(){const ph=(E('drPh').value||'').trim();setPref('reportPhone',ph);setPref('lastReport',today());openWa(ph||BIZ_WA,E('drTxt').value);closeModal()}
+setInterval(()=>{try{const p=DB.uiPrefs||{};if(!p.autoReport||DB.locked||p.lastReport===today()||E('modalBg').classList.contains('open'))return;if(new Date().getHours()>=(p.reportHour||21)){p.lastReport=today();saveDb();openDailyReport(true)}}catch(e){}},120000);
+
+/* ===== 4) أداء الأصناف الكثيرة ===== */
+function SM_LIM(){return window.__smLim||(DB.items.length>600?300:1e9)}
+(function(){const sd=saveDb;let t=null;window.saveDb=function(){if(DB.items.length<800){clearTimeout(t);t=null;return sd()}clearTimeout(t);t=setTimeout(()=>{t=null;sd()},500)};const fl=()=>{if(t){clearTimeout(t);t=null;sd()}};window.addEventListener('pagehide',fl);document.addEventListener('visibilitychange',()=>{if(document.hidden)fl()})})();
+(function(){const rs=renderStockMgr;window.renderStockMgr=function(){rs.apply(this,arguments);try{const n=smRows().length,lim=SM_LIM(),w=document.querySelector('#app .sm-wrap');if(w&&n>lim)w.insertAdjacentHTML('afterend','<div class="row" style="margin:4px 0"><button class="gold mini" onclick="window.__smLim=SM_LIM()+300;renderStockMgr()">عرض المزيد (+300)</button><span class="hint">معروض '+lim+' من '+n+' — استخدم البحث والفلاتر للوصول لأي صنف</span></div>')}catch(e){}}})();
+
+/* ===== 5) تنبيه ارتفاع سعر الشراء ===== */
+(function(){const u=updateInvoiceTotals;window.updateInvoiceTotals=function(){u.apply(this,arguments);try{const inv=curInv();if(inv.ty!=='مشتريات'||inv.editIdx>=0)return;const wb=E('invWarn');if(!wb)return;let h='';inv.lines.forEach(l=>{if(!isValidLine(l)||!(l.ix>=0))return;const it=DB.items[l.ix];if(!it||+l.price===+it.price)return;const a=it.lastBuyPrices||[],prev=a.length?+a[a.length-1]:+it.cost;if(prev>0&&+l.price>prev*1.001)h+='<div class="w">📈 ارتفع سعر شراء ('+XE(l.name)+'): كان '+prev+' والآن '+l.price+' (+'+num((l.price-prev)/prev*100)+'%)</div>'});if(h)wb.insertAdjacentHTML('beforeend',h)}catch(e){}}})();
+(function(){const ga=getAlerts;window.getAlerts=function(){let x=[];try{DB.items.forEach(it=>{const a=it.lastBuyPrices||[];if(a.length>=2&&+a[a.length-1]>+a[a.length-2])x.push('📈 ارتفع سعر شراء '+it.name+': '+a[a.length-2]+' ← '+a[a.length-1])});x=x.slice(0,5)}catch(e){}return ga().concat(x)}})();
+
+/* ===== ربط الواجهة ===== */
+(function(){const ri=renderInvoice;window.renderInvoice=function(){ri.apply(this,arguments);try{const pop=E('optMenuPop'),u=DB.uiPrefs=DB.uiPrefs||{};if(pop&&!pop.querySelector('.ui-x5'))pop.insertAdjacentHTML('beforeend','<div class="ui-x5" style="border-top:1px solid var(--b);margin-top:3px;padding-top:3px"><label><input type="checkbox" '+(u.scanner!==false?'checked':'')+' onchange="setPref(\'scanner\',this.checked)">وضع سكانر الباركود</label><label><input type="checkbox" '+(u.autoLast?'checked':'')+' onchange="setPref(\'autoLast\',this.checked)">تطبيق آخر سعر للعميل تلقائيًا</label><div class="row" style="gap:3px;margin-top:3px"><button class="s micro" onclick="openDailyReport()">📊 تقرير اليوم</button><button class="s micro" onclick="shareAppLink()">🔗 مشاركة رابط البرنامج</button></div></div>')}catch(e){}}})();
+(function(){const rb=renderBackup;window.renderBackup=function(){rb();const c=document.querySelector('#app .card');if(c)c.insertAdjacentHTML('beforeend','<div class="row" style="margin-top:6px"><button class="wa mini" onclick="shareAppLink()">🔗 مشاركة رابط البرنامج</button><button class="s mini" onclick="openDailyReport()">📊 تقرير اليوم</button></div>')}})();
+(function(){const rh=renderHome;window.renderHome=function(){rh();const r=[...document.querySelectorAll('#app .row.np')].pop();if(r)r.insertAdjacentHTML('beforeend','<button class="wa mini" onclick="openDailyReport()">📊 تقرير اليوم</button>')}})();
 </script>
 </body>
 </html>
