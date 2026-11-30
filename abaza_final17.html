@@ -72,6 +72,7 @@
 @media(max-width:420px){.inv-table-wrap th.c-name,.inv-table-wrap td.c-name{min-width:54px!important}.invoice-tools-select{width:91px!important;min-width:91px!important;max-width:91px!important}}
 </style>
 
+<script>/* ضع رابط بوابة الأجهزة هنا بعد نشر gate.gs (اتركه فارغًا لتعطيل البوابة) */window.ABZ_GATE_URL='';</script>
 </head>
 <body>
   <!-- Live Preview Banner & Quick Mode Toggle -->
@@ -451,6 +452,7 @@ function defaultDb() {
 let DB = (() => {
   try {
     const raw = localStorage.getItem(STORE_KEY);
+    if (raw && raw.startsWith('ABZENC1:')) { window.__encLocked = true; window.__encBlob = raw; return defaultDb(); }
     const parsed = raw ? JSON.parse(raw) : null;
     const base = defaultDb();
     return Object.assign(base, parsed || {}, {
@@ -498,6 +500,7 @@ function ensureCustomerCodes(){
 }
 
 function saveDb() {
+  if (window.__encLocked) return;
   try { if (typeof mdSyncLegacyToMaster === 'function') mdSyncLegacyToMaster(); } catch (e) {}
   ensureCustomerCodes();
   try {
@@ -8218,6 +8221,100 @@ function SM_LIM(){return window.__smLim||(DB.items.length>600?300:1e9)}
 (function(){const ri=renderInvoice;window.renderInvoice=function(){ri.apply(this,arguments);try{const pop=E('optMenuPop'),u=DB.uiPrefs=DB.uiPrefs||{};if(pop&&!pop.querySelector('.ui-x5'))pop.insertAdjacentHTML('beforeend','<div class="ui-x5" style="border-top:1px solid var(--b);margin-top:3px;padding-top:3px"><label><input type="checkbox" '+(u.scanner!==false?'checked':'')+' onchange="setPref(\'scanner\',this.checked)">وضع سكانر الباركود</label><label><input type="checkbox" '+(u.autoLast?'checked':'')+' onchange="setPref(\'autoLast\',this.checked)">تطبيق آخر سعر للعميل تلقائيًا</label><div class="row" style="gap:3px;margin-top:3px"><button class="s micro" onclick="openDailyReport()">📊 تقرير اليوم</button><button class="s micro" onclick="shareAppLink()">🔗 مشاركة رابط البرنامج</button></div></div>')}catch(e){}}})();
 (function(){const rb=renderBackup;window.renderBackup=function(){rb();const c=document.querySelector('#app .card');if(c)c.insertAdjacentHTML('beforeend','<div class="row" style="margin-top:6px"><button class="wa mini" onclick="shareAppLink()">🔗 مشاركة رابط البرنامج</button><button class="s mini" onclick="openDailyReport()">📊 تقرير اليوم</button></div>')}})();
 (function(){const rh=renderHome;window.renderHome=function(){rh();const r=[...document.querySelectorAll('#app .row.np')].pop();if(r)r.insertAdjacentHTML('beforeend','<button class="wa mini" onclick="openDailyReport()">📊 تقرير اليوم</button>')}})();
+</script>
+<script>
+/* =====================================================================
+   الأمان: تشفير محلي AES-GCM • قفل المحاولات • بوابة الأجهزة • صلاحيات • دوام ذاتي
+   ===================================================================== */
+const ENC_PREFIX='ABZENC1:',ENC_META='abaza_v6_enc_meta',LM='abaza_v6_login_meta',FLOG='abaza_v6_fail_log';
+const b64=u=>{let s='';u.forEach(b=>s+=String.fromCharCode(b));return btoa(s)},unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function deriveKey(pass,salt,iter){const km=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:iter,hash:'SHA-256'},km,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function encJson(key,obj){const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(obj)))),o=new Uint8Array(12+ct.length);o.set(iv);o.set(ct,12);return b64(o)}
+async function decJson(key,b){const u=unb64(b),pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:u.slice(0,12)},key,u.slice(12));return JSON.parse(new TextDecoder().decode(pt))}
+let __pt=null,__pq=Promise.resolve();
+async function persistNow(){const b=await encJson(window.__encKey,DB);localStorage.setItem(STORE_KEY,ENC_PREFIX+b)}
+function schedulePersist(now){clearTimeout(__pt);const run=()=>{__pq=__pq.then(()=>persistNow()).catch(e=>console.error(e))};if(now)run();else __pt=setTimeout(run,150)}
+(function(){const prev=saveDb;window.saveDb=function(){if(window.__encLocked)return;if(window.__encKey){try{if(typeof mdSyncLegacyToMaster==='function')mdSyncLegacyToMaster()}catch(e){}try{ensureCustomerCodes()}catch(e){}schedulePersist();return}return prev.apply(this,arguments)};
+window.addEventListener('pagehide',()=>{if(window.__encKey)schedulePersist(true)});document.addEventListener('visibilitychange',()=>{if(document.hidden&&window.__encKey)schedulePersist(true)})})();
+
+/* ===== قفل المحاولات وسجل الفشل ===== */
+function lmGet(){try{return JSON.parse(localStorage.getItem(LM))||{fails:0,until:0}}catch(e){return {fails:0,until:0}}}
+function lockLeft(){return Math.max(0,Math.ceil((lmGet().until-Date.now())/1000))}
+function gateNotify(a,note){const u=window.ABZ_GATE_URL;if(!u)return;try{fetch(u+'?action='+a+'&d='+encodeURIComponent(getDeviceFp())+'&note='+encodeURIComponent(note||'')+'&t='+Date.now(),{mode:'no-cors'}).catch(()=>{})}catch(e){}}
+function failLogin(kind){const m=lmGet();m.fails++;const d=m.fails>=10?3600:m.fails>=6?300:m.fails>=3?30:0;m.until=d?Date.now()+d*1000:0;localStorage.setItem(LM,JSON.stringify(m));let l=[];try{l=JSON.parse(localStorage.getItem(FLOG))||[]}catch(e){}l.push({t:new Date().toISOString(),k:kind});localStorage.setItem(FLOG,JSON.stringify(l.slice(-50)));gateNotify('fail',kind+' #'+m.fails);return d}
+function okLogin(){localStorage.setItem(LM,JSON.stringify({fails:0,until:0}));let l=[];try{l=JSON.parse(localStorage.getItem(FLOG))||[]}catch(e){}if(l.length){ensureUsers();l.forEach(x=>DB.audit.push({at:x.t,by:'—',act:'محاولة دخول فاشلة',ref:x.k}));localStorage.removeItem(FLOG);saveDb();setTimeout(()=>toast('⚠️ حدثت '+l.length+' محاولة دخول فاشلة منذ آخر دخول (راجع سجل العمليات)','warn'),900)}gateNotify('login','')}
+(function(){const sp=submitPin;window.submitPin=function(){const left=lockLeft();if(left>0){toast('محاولات كثيرة — انتظر '+left+' ثانية','err');return}const inp=E('pinInp'),val=(inp&&inp.value||'').trim(),was=DB.locked;sp.apply(this,arguments);if(val&&DB.pin&&!needSetup()){if(DB.locked)failLogin('رقم سري خاطئ');else if(was)okLogin()}}})();
+(function(){const ul=userLogin;window.userLogin=function(){const left=lockLeft();if(left>0){toast('انتظر '+left+' ثانية','err');return}ul.apply(this,arguments);if(!CU)failLogin('دخول مستخدم خاطئ');else okLogin()}})();
+function adminGate(cb){window.__agCb=cb;openModal('🔐 تأكيد المدير','<input id="agPin" type="password" inputmode="numeric" class="w-num" style="width:100%" placeholder="رقم الإدارة" onkeydown="if(event.key===\'Enter\')agOk()">','<button class="s mini" onclick="closeModal()">إلغاء</button><button class="ok mini" onclick="agOk()">تأكيد</button>');setTimeout(()=>E('agPin')&&E('agPin').focus(),50)}
+function agOk(){const left=lockLeft();if(left>0){toast('انتظر '+left+' ثانية','err');return}const v=(E('agPin').value||'').trim();if(!v||v!==String(DB.adminPin||'')){failLogin('تأكيد المدير');toast('رقم الإدارة غير صحيح','err');return}const cb=window.__agCb;window.__agCb=null;closeModal();audit('تأكيد المدير','');if(cb)cb()}
+function adminOk(cb){if(DB.users&&DB.users.length&&CU&&can('backup'))return cb();adminGate(cb)}
+
+/* ===== غطاء + بوابة الأجهزة + فك التشفير ===== */
+function showCover(h){let c=E('abzCover');if(!c){c=document.createElement('div');c.id='abzCover';c.style.cssText='position:fixed;inset:0;z-index:40000;background:#2a2121;color:#f4efe6;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;font-size:14px;overflow:auto';document.body.appendChild(c)}c.innerHTML=h}
+function hideCover(){const c=E('abzCover');if(c)c.remove()}
+async function gateCheck(){const url=window.ABZ_GATE_URL;if(!url)return true;const dev=getDeviceFp();showCover('<div>⏳ جاري التحقق من صلاحية الجهاز...</div>');
+try{const ctl=new AbortController();setTimeout(()=>ctl.abort(),8000);const r=await fetch(url+'?action=check&d='+encodeURIComponent(dev)+'&n='+encodeURIComponent((DB.co&&DB.co.name)||'')+'&t='+Date.now(),{signal:ctl.signal}),j=await r.json();if(j.ok){localStorage.setItem('abaza_gate_ok',String(Date.now()));return true}gateBlocked(j.status,dev);return false}
+catch(e){if(Date.now()-(+localStorage.getItem('abaza_gate_ok')||0)<24*3600*1000)return true;gateBlocked('offline',dev);return false}}
+function gateBlocked(st,dev){const msg={pending:'تم إرسال طلب الجهاز إلى المدير. سيُفتح البرنامج بعد الموافقة.',blocked:'تم حظر هذا الجهاز من قبل المدير.',offline:'تعذر الاتصال ببوابة التحقق. تأكد من الإنترنت.'}[st]||'غير مصرح لهذا الجهاز.';showCover('<div><div style="font-size:42px">🔒</div><b>غير مصرح بفتح البرنامج</b><div style="margin:8px 0">'+msg+'</div><div class="hint" dir="ltr" style="color:#cbbba2">'+dev+'</div><button class="gold" style="margin-top:10px" onclick="location.reload()">إعادة المحاولة</button></div>')}
+function showUnlock(){showCover('<div style="width:100%;max-width:320px"><div style="font:bold 28px Georgia,serif;color:#e6c995" dir="ltr">abaza</div><div style="margin:6px 0">🔐 البيانات مشفّرة على هذا الجهاز</div><input id="ulPass" type="password" style="width:100%;height:38px;font-size:16px;text-align:center" placeholder="كلمة مرور المدير" onkeydown="if(event.key===\'Enter\')doUnlock()"><button class="ok" style="width:100%;margin-top:8px;height:36px" onclick="doUnlock()">فتح</button><div id="ulMsg" class="hint" style="margin-top:6px;color:#f3b5ad"></div></div>');setTimeout(()=>E('ulPass')&&E('ulPass').focus(),80)}
+async function doUnlock(){const left=lockLeft();if(left>0){E('ulMsg').textContent='انتظر '+left+' ثانية';return}const pass=E('ulPass').value;if(!pass)return;E('ulMsg').textContent='جاري فك التشفير...';
+try{const m=JSON.parse(localStorage.getItem(ENC_META)),key=await deriveKey(pass,unb64(m.salt),m.iter),obj=await decJson(key,window.__encBlob.slice(ENC_PREFIX.length)),base=defaultDb();
+DB=Object.assign(base,obj,{co:Object.assign(base.co,obj.co||{}),foamCfg:Object.assign(base.foamCfg,obj.foamCfg||{})});window.__encKey=key;window.__encLocked=false;window.__encBlob=null;DB.locked=false;ensureUiPrefs();window.ensureMasterData();ensureCatalogLists();TABS=[createTabState(1)];activeTabIdx=0;applyTheme();sessionStorage.setItem('abz_ok','1');okLogin();hideCover();syncBrand();go(DB.cash[today()]==null?'cash':'inv');setTimeout(backupReminder,6000)}
+catch(e){const d=failLogin('فك تشفير فاشل');E('ulMsg').textContent='كلمة المرور غير صحيحة'+(d?' — مقفل '+d+' ثانية':'')}}
+function backupReminder(){const n=DB.backupDays||7,l=DB.lastEncBackup;if(!l||(Date.now()-new Date(l).getTime())/864e5>n)toast('🔐 مضى وقت على آخر نسخة احتياطية مشفرة — خذ نسخة الآن','warn')}
+(async function(){if(window.__encLocked||window.ABZ_GATE_URL)showCover('<div>⏳ جاري التحميل...</div>');const ok=await gateCheck();if(!ok)return;if(window.__encLocked)showUnlock();else hideCover()})();
+
+/* ===== مركز الأمان: التشفير والنسخ المشفرة ===== */
+function openSecurityCenter(){adminOk(()=>{const on=!!window.__encKey;openModal('🔐 التشفير والنسخ المشفرة','<div class="sm">حالة تشفير بيانات هذا الجهاز: <b style="color:'+(on?'var(--g)':'var(--r)')+'">'+(on?'مفعّل (AES-256)':'غير مفعّل')+'</b></div>'+(on?'<div class="row" style="margin-top:5px"><button class="gold mini" onclick="encChangeOpen()">تغيير كلمة المرور</button><button class="d mini" onclick="disableEnc()">إلغاء التشفير</button></div>':'<div class="si-g"><label class="full">كلمة مرور التشفير (8 أحرف فأكثر)<input id="scP1" type="password"></label><label class="full">تأكيد<input id="scP2" type="password"></label></div><button class="ok mini" onclick="enableEnc()">تفعيل التشفير</button>')+'<div class="w" style="margin-top:5px">⚠️ كلمة المرور لا تُسترجع: لو نسيتها لن تُفتح البيانات المشفرة أبدًا. احتفظ بنسخة مشفرة خارج الجهاز.</div><hr><label class="sm">إيميل المدير لاستلام النسخ<input class="text-start" style="width:100%" id="scMail" type="email" value="'+XE(DB.adminEmail||'')+'" onchange="DB.adminEmail=this.value.trim();saveDb()"></label><label class="sm">تذكير بالنسخة كل (يوم)<input type="number" class="w-num" style="width:60px" value="'+(DB.backupDays||7)+'" onchange="DB.backupDays=+this.value||7;saveDb()"></label><div class="row" style="margin-top:5px"><button class="ok mini" onclick="openEncBackup()">💾 نسخة مشفرة وإرسالها للمدير</button><button class="gold mini" onclick="openEncRestore()">📂 استعادة نسخة مشفرة</button></div><div class="hint">الإرسال التلقائي للإيميل في الخلفية غير ممكن من متصفح بدون خادم؛ البرنامج يجهّز الملف المشفر ويفتح مشاركة الإيميل، ويذكّرك بالموعد.</div>','<button class="s mini" onclick="closeModal()">إغلاق</button>')})}
+async function enableEnc(){const p=E('scP1').value;if(p.length<8){toast('8 أحرف على الأقل','err');return}if(p!==E('scP2').value){toast('التأكيد غير مطابق','err');return}const salt=crypto.getRandomValues(new Uint8Array(16)),iter=250000,key=await deriveKey(p,salt,iter);localStorage.setItem(ENC_META,JSON.stringify({salt:b64(salt),iter}));window.__encKey=key;audit('تفعيل تشفير البيانات','');await persistNow();toast('تم تشفير البيانات على هذا الجهاز','ok');openSecurityCenter()}
+function encChangeOpen(){openModal('تغيير كلمة مرور التشفير','<div class="si-g"><label class="full">كلمة مرور جديدة<input id="scP1" type="password"></label><label class="full">تأكيد<input id="scP2" type="password"></label></div>','<button class="s mini" onclick="openSecurityCenter()">رجوع</button><button class="ok mini" onclick="enableEnc()">حفظ</button>')}
+function disableEnc(){if(!confirm('إلغاء تشفير البيانات على هذا الجهاز؟ ستُحفظ كنص عادي.'))return;window.__encKey=null;localStorage.removeItem(ENC_META);audit('إلغاء تشفير البيانات','');saveDb();toast('تم إلغاء التشفير','warn');openSecurityCenter()}
+function openEncBackup(){openModal('نسخة مشفرة','<div class="si-g"><label class="full">كلمة مرور النسخة<input id="ebP1" type="password"></label><label class="full">تأكيد<input id="ebP2" type="password"></label></div><div class="hint">النسخة مشفرة ومحمية من التعديل؛ لا تُفتح إلا بهذه الكلمة.</div>','<button class="s mini" onclick="closeModal()">إلغاء</button><button class="ok mini" onclick="doEncBackup()">إنشاء وإرسال</button>')}
+async function doEncBackup(){const p=E('ebP1').value;if(p.length<8){toast('8 أحرف على الأقل','err');return}if(p!==E('ebP2').value){toast('التأكيد غير مطابق','err');return}const salt=crypto.getRandomValues(new Uint8Array(16)),iter=250000,key=await deriveKey(p,salt,iter),data=await encJson(key,DB),name='ABAZA_enc_'+today()+'.json',blob=new Blob([JSON.stringify({v:1,app:'ABAZA',salt:b64(salt),iter,data})],{type:'application/json'});closeModal();DB.lastEncBackup=today();DB.lastBackupDate=today();audit('نسخة احتياطية مشفرة','');saveDb();
+const f=new File([blob],name,{type:'application/json'});let ok=false;try{ok=!!(navigator.canShare&&navigator.canShare({files:[f]}))}catch(e){}
+if(ok){try{await navigator.share({files:[f],title:'نسخة ABAZA المشفرة',text:'نسخة احتياطية مشفرة '+today()})}catch(e){}toast('اختر إيميل المدير من قائمة المشاركة','ok')}
+else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();if(DB.adminEmail)window.open('mailto:'+DB.adminEmail+'?subject='+encodeURIComponent('نسخة ABAZA المشفرة '+today())+'&body='+encodeURIComponent('أرفق الملف '+name+' من مجلد التنزيلات.'),'_blank');toast('تم إنشاء الملف — أرفقه في الإيميل','ok')}}
+function openEncRestore(){adminOk(()=>openModal('استعادة نسخة مشفرة','<input type="file" accept=".json" id="erF"><input id="erP" type="password" class="text-start" style="width:100%;margin-top:6px" placeholder="كلمة مرور النسخة"><div class="w">ستُستبدل كل بيانات هذا الجهاز بالنسخة.</div>','<button class="s mini" onclick="closeModal()">إلغاء</button><button class="d mini" onclick="doEncRestore()">استعادة</button>'))}
+async function doEncRestore(){const f=E('erF').files[0],p=E('erP').value;if(!f||!p){toast('اختر الملف واكتب كلمة المرور','err');return}try{const j=JSON.parse(await f.text());if(!j.data||!j.salt)throw 0;const obj=await decJson(await deriveKey(p,unb64(j.salt),j.iter),j.data);closeModal();applyRestore(obj,'نسخة مشفرة')}catch(e){failLogin('استعادة بكلمة خاطئة');toast('الملف تالف أو كلمة المرور خاطئة','err')}}
+function applyRestore(o,src){if(!o||!Array.isArray(o.items)){toast('ملف النسخة غير صالح','err');return}DB=Object.assign(defaultDb(),o);DB.locked=false;try{window.ensureMasterData()}catch(e){}TABS=[createTabState(1)];activeTabIdx=0;audit('استعادة '+src,'');saveDb();applyTheme();syncBrand();toast('تمت الاستعادة','ok');go('inv')}
+window.exportAbazaBackup=function(){adminOk(openEncBackup)};
+window.importAbazaBackup=function(inp){const f=inp.files&&inp.files[0];if(!f)return;inp.value='';adminOk(()=>f.text().then(t=>{let j;try{j=JSON.parse(t)}catch(e){toast('ملف النسخة غير صالح','err');return}if(j&&j.data&&j.salt){openModal('كلمة مرور النسخة','<input id="erP2" type="password" class="text-start" style="width:100%" placeholder="كلمة مرور النسخة">','<button class="s mini" onclick="closeModal()">إلغاء</button><button class="d mini" onclick="encRestorePass()">استعادة</button>');window.__erJ=j}else if(confirm('استعادة من نسخة غير مشفرة؟ سيتم استبدال البيانات.'))applyRestore(j,'نسخة عادية')}))};
+async function encRestorePass(){const p=E('erP2').value,j=window.__erJ;try{const obj=await decJson(await deriveKey(p,unb64(j.salt),j.iter),j.data);closeModal();applyRestore(obj,'نسخة مشفرة')}catch(e){failLogin('استعادة بكلمة خاطئة');toast('كلمة المرور خاطئة أو الملف معدّل','err')}}
+
+/* ===== صلاحيات أدق: حقول • نسخ احتياطي • حضور ذاتي ===== */
+PERMS.push(['fields','إعدادات الحقول والأزرار'],['backup','النسخ الاحتياطي والتشفير'],['att_self','تسجيل حضوره فقط']);
+ROLES['مدير'].push('fields','backup');ROLES['موظف حضور']=['att_self'];
+(function(){ensureUsers();DB.users.forEach(u=>{if((u.perms||[]).includes('users')){['fields','backup'].forEach(p=>{if(!u.perms.includes(p))u.perms.push(p)})}})})();
+Object.assign(SCR_PERM,{bak:'backup',cmp:'viewCost',exp:'viewFinance',truck:'stock',plist:'stock',inputs:'stock',lists:'stock'});delete SCR_PERM.att;
+const onlyAtt=u=>!!u&&(u.perms||[]).length===1&&u.perms[0]==='att_self';
+(function(){const g=go;window.go=function(s){if(CU&&onlyAtt(CU)&&s!=='att'&&s!=='login')s='att';return g.call(this,s)}})();
+(function(){const nm=renderNavMenus;window.renderNavMenus=function(){nm.apply(this,arguments);try{document.querySelectorAll('#sbList .sb-item,#pinnedNavBar button').forEach(b=>{const m=/go\('([a-z]+)'\)/.exec(b.getAttribute('onclick')||'');if(!m)return;const id=m[1];if(id==='lock'||id==='login')return;if((SCR_PERM[id]&&!can(SCR_PERM[id]))||(CU&&onlyAtt(CU)&&id!=='att'))b.style.display='none'})}catch(e){}}})();
+function guardFn(name,perm,label){const o=window[name];if(typeof o!=='function')return;window[name]=function(){if(!can(perm)){denied(label);audit('محاولة مرفوضة: '+label,'');return}return o.apply(this,arguments)}}
+guardFn('openManagementDashboard','viewFinance','لوحة الإدارة');guardFn('executeSelectiveWipe','users','مسح البيانات');
+(function(){const o=openDirectoryForm;window.openDirectoryForm=function(t){if(!(can('stock')||can('users'))){denied('البيانات الرئيسية');return}return o.apply(this,arguments)}})();
+(function(){const t=toggleOptMenuPop;window.toggleOptMenuPop=function(b){if(DB.users&&DB.users.length){if(!can('fields')){denied('الحقول');return}return t.call(this,b)}const lock=(DB.uiPrefs&&DB.uiPrefs.lockFields)!==false;if(lock&&!window.__fieldsOk){adminGate(()=>{window.__fieldsOk=true;t.call(window,b)});return}return t.call(this,b)}})();
+(function(){const g=go;window.go=function(s){if(s==='login')window.__fieldsOk=false;return g.apply(this,arguments)}})();
+(function(){const o=openSecurityModal;window.openSecurityModal=function(){o();const b=E('modalBody');if(b)b.insertAdjacentHTML('beforeend','<label class="sm" style="display:block;margin-top:5px"><input type="checkbox" '+((DB.uiPrefs.lockFields!==false)?'checked':'')+' onchange="setPref(\'lockFields\',this.checked)"> حماية زر «الحقول» بالرقم السري</label><button class="gold mini" style="margin-top:5px" onclick="closeModal();openSecurityCenter()">🔐 التشفير والنسخ المشفرة</button>')}})();
+(function(){const rb=renderBackup;window.renderBackup=function(){rb();const c=document.querySelector('#app .card');if(c)c.insertAdjacentHTML('beforeend','<div class="row" style="margin-top:6px"><button class="gold mini" onclick="openSecurityCenter()">🔐 التشفير والنسخ المشفرة</button></div>')}})();
+
+/* ===== سجل العمليات الشامل ===== */
+['deleteLoadedInvoice','smBulkDo','smDelDo','smDeleteSelectedDo','smSaveEdit','ordSend','ordReceiveDo','receiveOrderDo','hrAddStaff','hrDelStaff','addVoucherEntry','saveDayClosing','siSave','dedupeDo','shrinkLight','resetSettings','executeSelectiveWipe','obSave','finSave','promAdd','usSave','usDel','saveListDiscounts','ocrApprove','ffToInvoice','mapApply'].forEach(n=>{const o=window[n];if(typeof o!=='function')return;window[n]=function(){const r=o.apply(this,arguments);try{audit('عملية: '+n,'')}catch(e){}return r}});
+
+/* ===== دوام الموظف الذاتي بموافقة النظام ===== */
+async function attGate(){const u=window.ABZ_GATE_URL;if(!u)return true;try{const ctl=new AbortController();setTimeout(()=>ctl.abort(),8000);const j=await (await fetch(u+'?action=check&d='+encodeURIComponent(getDeviceFp())+'&t='+Date.now(),{signal:ctl.signal})).json();return !!j.ok}catch(e){return false}}
+function renderSelfAtt(){const u=CU,d=today();DB.hr.time=DB.hr.time||{};const day=DB.hr.time[d]=DB.hr.time[d]||{},r=day[u.name]||{};E('app').innerHTML=topNav('📅 تسجيل حضوري','')+'<div class="card" style="text-align:center"><div class="big">'+XE(u.name)+'</div><div class="sm">'+d+' • '+dayNameOf(d)+'</div><div class="sm" style="margin:6px 0">الحضور: <b>'+(r.in||'—')+'</b> • الانصراف: <b>'+(r.out||'—')+'</b> '+(r.in&&r.apr===false?'<span style="color:#c60">(بانتظار اعتماد المدير)</span>':'')+'</div><div class="row" style="justify-content:center"><button class="ok" '+(r.in?'disabled':'')+' onclick="selfAtt(\'in\')">✅ تسجيل حضور</button><button class="gold" '+((!r.in||r.out)?'disabled':'')+' onclick="selfAtt(\'out\')">🚪 تسجيل انصراف</button></div></div>'}
+async function selfAtt(k){if(!(await attGate())){toast('لم يوافق النظام على التسجيل من هذا الجهاز','err');return}const d=today(),u=CU;DB.hr.time=DB.hr.time||{};const day=DB.hr.time[d]=DB.hr.time[d]||{},r=day[u.name]=day[u.name]||{};
+if(k==='in'){if(r.in){toast('تم تسجيل الحضور مسبقًا','warn');return}r.in=nowHM();r.st=r.in>(DB.hr.start||'09:00')?'متأخر':'حاضر';r.apr=false;r.by=u.name;DB.hr.att=DB.hr.att||{};DB.hr.att[d]=DB.hr.att[d]||{};DB.hr.att[d][u.name]='حاضر'}else{if(!r.in||r.out){toast('لا يمكن تسجيل الانصراف الآن','warn');return}r.out=nowHM()}
+audit('تسجيل '+(k==='in'?'حضور':'انصراف'),u.name);saveDb();renderSelfAtt()}
+function attApprove(n){const r=((DB.hr.time||{})[today()]||{})[n];if(r){r.apr=true;audit('اعتماد حضور',n);saveDb();renderAtt()}}
+(function(){const ra=renderAtt;window.renderAtt=function(){if(CU&&!can('hr')){if(can('att_self'))return renderSelfAtt();denied('الدوام');return go('home')}ra.apply(this,arguments);try{const d=AT.d||today(),pend=Object.entries((DB.hr.time||{})[d]||{}).filter(([n,r])=>r.apr===false);if(pend.length)document.querySelector('#app .card').insertAdjacentHTML('beforebegin','<div class="card"><b>⏳ بانتظار اعتمادك</b>'+pend.map(([n,r])=>'<div class="row" style="justify-content:space-between;padding:3px 0"><span>'+XE(n)+' — حضور '+(r.in||'')+(r.out?' • انصراف '+r.out:'')+'</span><button class="ok micro" onclick="attApprove('+attrArg(n)+')">اعتماد</button></div>').join('')+'</div>')}catch(e){}}})();
+
+/* ===== التكعيب: تكبير/تصغير يدوي + زر استيراد العميل بجوار الاسم ===== */
+window.__cubeScale=window.__cubeScale||1;
+function cubeScale(d){window.__cubeScale=Math.max(.6,Math.min(1.7,+(window.__cubeScale+d).toFixed(2)));applyCubePos()}
+(function(){const a=applyCubePos;window.applyCubePos=function(){a();const c=E('cubeBar');if(c)c.style.zoom=window.__cubeScale}})();
+(function(){const rr=renderInvoiceRows;window.renderInvoiceRows=function(){rr.apply(this,arguments);try{const d=E('dimsRow');if(d&&!d.querySelector('.cube-sc'))d.insertAdjacentHTML('beforeend','<span class="cube-sc"><button class="s micro" type="button" onclick="cubeScale(-.1)">−</button><button class="s micro" type="button" onclick="cubeScale(.1)">＋</button></span>');applyCubePos()}catch(e){}}})();
+(function(){const ri=renderInvoice;window.renderInvoice=function(){ri.apply(this,arguments);try{const b=document.querySelector('#app button[onclick*="callCurrentParty"]');if(b&&!document.querySelector('#app [data-impc]'))b.insertAdjacentHTML('afterend','<button class="s micro" type="button" data-impc="1" title="استيراد عميل من جهات الاتصال" onclick="pickContactForNew()">📇</button>')}catch(e){}}})();
 </script>
 </body>
 </html>
