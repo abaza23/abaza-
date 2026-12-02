@@ -8130,7 +8130,7 @@ catch(e){const g=getFail();g.n=(g.n||0)+1;g.log=(g.log||[]).concat({t:Date.now()
 B.onclick=go;P.onkeydown=e=>{if(e.key==='Enter')go()};
 document.getElementById('lkF').onchange=async function(){const f=this.files[0];if(!f)return;if(!P.value){M.textContent='اكتب كلمة مرور المدير أولًا ثم اختر الملف';return}try{await window.ABZC.restoreFile(await f.text(),P.value)}catch(e){M.textContent='تعذرت الاستعادة: كلمة مرور خاطئة أو ملف غير صالح'}}}
 /* ===== بوابة الترخيص: الرابط مغلق لأي جهاز غير مرخَّص من المدير ===== */
-const ABZ_GATE=/*GATE_CFG*/{"pub":null,"ver":1,"phone":"201023180023","ntfy":"","cmb":{"phone":"","key":""}}/*END_GATE_CFG*/;
+const ABZ_GATE=/*GATE_CFG*/{"pub":{"crv":"P-256","ext":true,"key_ops":["verify"],"kty":"EC","x":"4PHRKhuHNK8uwIwLAqXmbhnpK4DbevX0CUJdtWUD-UI","y":"u25ZFk3mbZAAZeHwP1t-44p1SXnMNogYfXN2GjwyZGQ"},"ver":1,"phone":"201023180023","ntfy":"","cmb":{"phone":"","key":""}}/*END_GATE_CFG*/;
 const G=ABZ_GATE,isLocal=/^(localhost|127\.0\.0\.1)$/.test(location.hostname)||location.protocol==='file:';
 const tob64u=u=>b64(u).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const b64u=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return ub(s)};
