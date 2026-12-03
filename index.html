@@ -7963,6 +7963,7 @@ function finishSetup(){const p=E('suPin').value.trim(),p2=E('suPin2').value.trim
 DB.pin=p;DB.adminPin=a;DB.setupDone=true;const co=(E('suCo').value||'').trim();if(co)DB.co.name=co;if(E('suEmpty')&&E('suEmpty').checked)wipeDemo();DB.locked=false;saveDb();syncBrand();go(DB.cash[today()]==null?'cash':'inv')}
 (function(){const rl=renderLogin;window.renderLogin=function(){if(needSetup())return renderSetup();return rl()};
 const g=go;window.go=function(s){if(s==='login')sessionStorage.removeItem('abz_ok');else if(!DB.locked)sessionStorage.setItem('abz_ok','1');return g.apply(this,arguments)};
+// ضع رابط Google Apps Script هنا لتفعيل قفل الأجهزة: window.ABZ_GATE_URL='';
 if(!sessionStorage.getItem('abz_ok')){DB.locked=true;saveDb();window.go('login')}})();
 
 /* ===== مشاركة رابط البرنامج ===== */
